@@ -5,10 +5,7 @@
 #include <sys/wait.h>	//for wait
 #include <fcntl.h>
 
-
-
 int main(){
-
 
 	//main loop
 	char* line = NULL;
@@ -43,8 +40,6 @@ int main(){
 			}
 		}
 
-
-
 		if (args[0]==NULL){
 			continue;
 		}
@@ -64,7 +59,6 @@ int main(){
 			}
 			continue;
 		}
-
 
 		pid_t pid = fork();
 		if (pid==0){
@@ -90,12 +84,8 @@ int main(){
 			perror("fork");
 		}
 
-
-
 	}
 	
-
-
 	free(line);
 
 	return 0; 
