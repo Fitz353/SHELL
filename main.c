@@ -5,7 +5,80 @@
 #include <sys/wait.h>	//for wait
 #include <fcntl.h>
 
-int main(){
+static char *dup_range(const char *start, size_t len) {
+	char *copy = malloc(len + 1);
+	if (copy == NULL) {
+		perror("malloc");
+		exit(1);
+	}
+	memcpy(copy, start, len);
+	copy[len] = '\0';
+	return copy;
+}
+
+static char *dup_string(const char *s) {
+	return dup_range(s, strlen(s));
+}
+
+static int tokenize(char *line, char **tokens, int max_tokens) {
+	char *p = line;
+	int count = 0;
+
+	while (*p != '\0') {
+		while (*p == ' ' || *p == '\t' || *p == '\n') {
+			p++;
+		}
+
+		if (*p == '\0') {
+			break;
+		}
+
+		if (*p == '"') {
+			p++;
+			char *start = p;
+			while (*p != '\0' && *p != '"') {
+				p++;
+			}
+			tokens[count++] = dup_range(start, (size_t)(p - start));
+			if (count >= max_tokens) {
+				break;
+			}
+			if (*p == '"') {
+				p++;
+			}
+			continue;
+		}
+
+		if (*p == '>' || *p == '<') {
+			if (*p == '>' && *(p + 1) == '>') {
+				tokens[count++] = dup_string(">>");
+				p += 2;
+			}
+			else {
+				tokens[count++] = dup_string(*p == '>' ? ">" : "<");
+				p++;
+			}
+			if (count >= max_tokens) {
+				break;
+			}
+			continue;
+		}
+
+		char *start = p;
+		while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '"' && *p != '>' && *p != '<') {
+			p++;
+		}
+		tokens[count++] = dup_range(start, (size_t)(p - start));
+		if (count >= max_tokens) {
+			break;
+		}
+	}
+
+	tokens[count] = NULL;
+	return count;
+}
+
+int main(void) {
 
 	//main loop
 	char* line = NULL;
@@ -20,32 +93,51 @@ int main(){
 			break;
 		}
 
+		char* tokens[64];
 		char* args[64];
 		int argc=0;
-		char* token=strtok(line, " \n"); 	//this is the token 
-		while(token!=NULL){
-			args[argc++]=token;
-			token=strtok(NULL, " \n"); 
-		}
-		args[argc]=NULL;	//read the string and put tokens into args
+		int token_count = tokenize(line, tokens, 64);
 
+		char* infile=NULL;
 		char* outfile=NULL;
+		int append=0;
 
-		for(int i = 0 ; i < argc ; i++){
-			if(strcmp(args[i], ">")==0){
-				outfile=args[i+1];
-				args[i]=NULL;
-				argc=i;
-				break;
+		for(int i = 0 ; i < token_count ; i++){
+			char* token = tokens[i];
+			if(strcmp(token, ">")==0){
+				if(i + 1 >= token_count){
+					fprintf(stderr, "syntax error: missing filename after >\n");
+					goto cleanup;
+				}
+				outfile = tokens[++i];
+			}
+			else if(strcmp(token, ">>")==0){
+				if(i + 1 >= token_count){
+					fprintf(stderr, "syntax error: missing filename after >>\n");
+					goto cleanup;
+				}
+				outfile = tokens[++i];
+				append = 1;
+			}
+			else if(strcmp(token, "<")==0){
+				if(i + 1 >= token_count){
+					fprintf(stderr, "syntax error: missing filename after <\n");
+					goto cleanup;
+				}
+				infile = tokens[++i];
+			}
+			else{
+				args[argc++] = token;
 			}
 		}
+		args[argc]=NULL;
 
 		if (args[0]==NULL){
-			continue;
+			goto cleanup;
 		}
 
 		if (strcmp(args[0], "exit")==0){
-			break;
+			goto cleanup;
 		}
 
 		if(strcmp(args[0], "cd")==0){
@@ -57,14 +149,27 @@ int main(){
 					perror("cd");
 				}
 			}
-			continue;
+			goto cleanup;
 		}
 
 		pid_t pid = fork();
 		if (pid==0){
+			if(infile!=NULL){
+				int fd = open(infile, O_RDONLY);
+				if(fd<0){
+					perror("open");
+					exit(1);
+				}
+				dup2(fd, STDIN_FILENO);
+				close(fd);
+			}
 
 			if(outfile!=NULL){
-				int  fd = open(outfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+				int flags = O_WRONLY | O_CREAT | O_TRUNC;
+				if(append){
+					flags = O_WRONLY | O_CREAT | O_APPEND;
+				}
+				int fd = open(outfile, flags, 0644);
 				if(fd<0){
 					perror("open");
 					exit(1);
@@ -84,6 +189,10 @@ int main(){
 			perror("fork");
 		}
 
+	cleanup:
+		for(int i = 0 ; i < token_count ; i++){
+			free(tokens[i]);
+		}
 	}
 	
 	free(line);
