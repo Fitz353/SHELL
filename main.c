@@ -5,6 +5,8 @@
 #include <sys/wait.h>	//for wait
 #include <fcntl.h>
 
+//copies a block of memory size of len, from start onwards (doesn't have \0)
+//const for read only in this function, do not modify. More useful for pointers, other stuff is copied by value
 static char *dup_range(const char *start, size_t len) {
 	char *copy = malloc(len + 1);
 	if (copy == NULL) {
@@ -16,12 +18,13 @@ static char *dup_range(const char *start, size_t len) {
 	return copy;
 }
 
+//needed if we have something with \0 at the end
 static char *dup_string(const char *s) {
 	return dup_range(s, strlen(s));
 }
 
-static int tokenize(char *line, char **tokens, int max_tokens) {
-	char *p = line;
+static int tokenize(const char *line, char **tokens, int max_tokens) {
+	const char *p = line;
 	int count = 0;
 
 	while (*p != '\0') {
@@ -35,7 +38,7 @@ static int tokenize(char *line, char **tokens, int max_tokens) {
 
 		if (*p == '"') {
 			p++;
-			char *start = p;
+			const char *start = p;
 			while (*p != '\0' && *p != '"') {
 				p++;
 			}
@@ -64,7 +67,7 @@ static int tokenize(char *line, char **tokens, int max_tokens) {
 			continue;
 		}
 
-		char *start = p;
+		const char *start = p;
 		while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '"' && *p != '>' && *p != '<') {
 			p++;
 		}
@@ -83,6 +86,7 @@ int main(void) {
 	//main loop
 	char* line = NULL;
 	size_t len = 0 ; 
+	int should_exit = 0;
 	while(1){
 		char cwd[1024];
 		getcwd(cwd, sizeof(cwd));
@@ -90,6 +94,10 @@ int main(void) {
 
 		ssize_t read_len=getline(&line, &len, stdin);	//signed return
 		if(read_len==-1){
+			if(feof(stdin)){
+				break;
+			}
+			perror("getline");
 			break;
 		}
 
@@ -137,6 +145,7 @@ int main(void) {
 		}
 
 		if (strcmp(args[0], "exit")==0){
+			should_exit = 1;
 			goto cleanup;
 		}
 
@@ -192,6 +201,9 @@ int main(void) {
 	cleanup:
 		for(int i = 0 ; i < token_count ; i++){
 			free(tokens[i]);
+		}
+		if (should_exit){
+			break;
 		}
 	}
 	
